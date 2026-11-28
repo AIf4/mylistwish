@@ -1,0 +1,205 @@
+---
+import Layout from '../layouts/Layout.astro';
+import { listarPersonas } from '../lib/db';
+
+const personas = listarPersonas();
+const datos = JSON.stringify(personas).replace(/</g, '\\u003c');
+---
+
+<Layout title="Amigo Secreto 🎁">
+  <main class="app">
+    <header class="topbar">
+      <h1>🎁 Amigo Secreto</h1>
+    </header>
+
+    <section class="hero">
+      <h2>Listas de regalos de diciembre</h2>
+      <p>Cada participante agrega los enlaces de lo que le gustaría recibir.</p>
+      <div class="cuenta" id="cuenta"></div>
+    </section>
+
+    <div class="seccion-titulo">
+      <span>Participantes <span id="total"></span></span>
+      <span>Mantén ⠿ para ordenar</span>
+    </div>
+
+    <ul class="lista" id="lista-personas"></ul>
+  </main>
+
+  <button class="fab" id="btn-nueva" type="button">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
+    Persona
+  </button>
+
+  <dialog class="sheet" id="dlg-persona">
+    <div class="grabber"></div>
+    <form method="dialog" id="form-persona">
+      <h2 id="dlg-persona-titulo">Nueva persona</h2>
+      <label class="campo">
+        Nombre
+        <input class="input" name="nombre" required maxlength="80" autocomplete="off" placeholder="Ej. María López" />
+      </label>
+      <div class="acciones">
+        <button class="btn" type="button" value="cancel" data-cerrar>Cancelar</button>
+        <button class="btn btn-primary" type="submit">Guardar</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog class="sheet" id="dlg-borrar">
+    <div class="grabber"></div>
+    <form method="dialog">
+      <h2>¿Eliminar a <span id="borrar-nombre"></span>?</h2>
+      <p style="margin:0;color:var(--muted)">También se eliminará su lista de regalos. Esta acción no se puede deshacer.</p>
+      <div class="acciones">
+        <button class="btn" value="cancel">Cancelar</button>
+        <button class="btn btn-danger" value="ok">Eliminar</button>
+      </div>
+    </form>
+  </dialog>
+
+  <script type="application/json" id="datos" set:html={datos} />
+
+  <script>
+    import Sortable from 'sortablejs';
+    import { api, cerrarAlTocarFondo, colorAvatar, datosIniciales, esc, icon, iniciales, safeUrl, toast } from '../scripts/comun';
+
+    type Persona = { id: number; nombre: string; total_regalos: number; imagenes: string | null };
+
+    let personas = datosIniciales<Persona[]>();
+    const lista = document.getElementById('lista-personas') as HTMLUListElement;
+    const dlg = document.getElementById('dlg-persona') as HTMLDialogElement;
+    const form = document.getElementById('form-persona') as HTMLFormElement;
+    const dlgBorrar = document.getElementById('dlg-borrar') as HTMLDialogElement;
+    let editando: Persona | null = null;
+
+    // Cuenta regresiva hasta Nochebuena
+    (() => {
+      const hoy = new Date();
+      let navidad = new Date(hoy.getFullYear(), 11, 24);
+      if (hoy > new Date(hoy.getFullYear(), 11, 25)) navidad = new Date(hoy.getFullYear() + 1, 11, 24);
+      const dias = Math.ceil((navidad.getTime() - hoy.getTime()) / 86_400_000);
+      document.getElementById('cuenta')!.innerHTML =
+        dias > 0 ? `Faltan <b>${dias}</b> días para Nochebuena` : '<b>¡Feliz Navidad! 🎄</b>';
+    })();
+
+    function render() {
+      document.getElementById('total')!.textContent = personas.length ? `(${personas.length})` : '';
+      if (!personas.length) {
+        lista.innerHTML = `<li class="vacio"><div class="emoji">🎅</div><h3>Aún no hay participantes</h3>
+          <p>Toca <b>+ Persona</b> para registrar el primer nombre.</p></li>`;
+        return;
+      }
+      lista.innerHTML = personas
+        .map((p) => {
+          const [bg, fg] = colorAvatar(p.nombre);
+          const imgs = (p.imagenes ?? '').split('\n').filter(Boolean);
+          const n = p.total_regalos;
+          return `<li class="card persona" data-id="${p.id}">
+            <span class="handle" aria-label="Arrastrar para ordenar">${icon.grip}</span>
+            <a class="persona-link" href="/persona/${p.id}">
+              <span class="avatar" style="background:${bg};color:${fg}">${esc(iniciales(p.nombre))}</span>
+              <span class="persona-info">
+                <div class="persona-nombre">${esc(p.nombre)}</div>
+                <div class="persona-meta">${n ? `${n} regalo${n === 1 ? '' : 's'}` : 'Sin regalos todavía'}</div>
+              </span>
+              <span class="thumbs">${imgs.map((src) => `<img src="${safeUrl(src)}" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.remove()">`).join('')}</span>
+            </a>
+            <button class="icon-btn" data-accion="editar" aria-label="Editar nombre">${icon.edit}</button>
+            <button class="icon-btn" data-accion="borrar" aria-label="Eliminar">${icon.trash}</button>
+          </li>`;
+        })
+        .join('');
+    }
+
+    function abrir(p: Persona | null) {
+      editando = p;
+      document.getElementById('dlg-persona-titulo')!.textContent = p ? 'Editar nombre' : 'Nueva persona';
+      (form.nombre as HTMLInputElement).value = p?.nombre ?? '';
+      dlg.showModal();
+      setTimeout(() => (form.nombre as HTMLInputElement).focus(), 50);
+    }
+
+    document.getElementById('btn-nueva')!.addEventListener('click', () => abrir(null));
+    dlg.querySelector('[data-cerrar]')!.addEventListener('click', () => dlg.close());
+    cerrarAlTocarFondo(dlg);
+    cerrarAlTocarFondo(dlgBorrar);
+
+    form.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const nombre = (form.nombre as HTMLInputElement).value.trim();
+      if (!nombre) return;
+      try {
+        if (editando) {
+          const p = await api<Persona>(`/api/personas/${editando.id}`, { method: 'PUT', body: { nombre } });
+          Object.assign(editando, { nombre: p.nombre });
+          toast('Nombre actualizado');
+        } else {
+          const p = await api<Persona>('/api/personas', { method: 'POST', body: { nombre } });
+          personas.push({ ...p, total_regalos: 0, imagenes: null });
+          toast(`${p.nombre} agregado 🎉`);
+        }
+        dlg.close();
+        render();
+      } catch (err: any) {
+        toast(err.message);
+      }
+    });
+
+    lista.addEventListener('click', (e) => {
+      const btn = (e.target as HTMLElement).closest<HTMLButtonElement>('[data-accion]');
+      if (!btn) return;
+      const id = Number(btn.closest<HTMLElement>('[data-id]')!.dataset.id);
+      const p = personas.find((x) => x.id === id)!;
+      if (btn.dataset.accion === 'editar') abrir(p);
+      else {
+        document.getElementById('borrar-nombre')!.textContent = p.nombre;
+        dlgBorrar.returnValue = '';
+        dlgBorrar.showModal();
+        dlgBorrar.addEventListener(
+          'close',
+          async () => {
+            if (dlgBorrar.returnValue !== 'ok') return;
+            try {
+              await api(`/api/personas/${id}`, { method: 'DELETE' });
+              personas = personas.filter((x) => x.id !== id);
+              render();
+              toast('Persona eliminada');
+            } catch (err: any) {
+              toast(err.message);
+            }
+          },
+          { once: true }
+        );
+      }
+    });
+
+    Sortable.create(lista, {
+      handle: '.handle',
+      animation: 180,
+      delay: 120,
+      delayOnTouchOnly: true,
+      filter: '.vacio',
+      onEnd: async () => {
+        const ids = [...lista.querySelectorAll<HTMLElement>('[data-id]')].map((el) => Number(el.dataset.id));
+        personas = ids.map((id) => personas.find((p) => p.id === id)!);
+        try {
+          await api('/api/personas/orden', { method: 'PUT', body: { ids } });
+        } catch (err: any) {
+          toast('No se pudo guardar el orden');
+        }
+      },
+    });
+
+    // Al volver con el botón "atrás" (bfcache) refrescamos contadores e imágenes
+    window.addEventListener('pageshow', async (e) => {
+      if (!e.persisted) return;
+      try {
+        personas = await api<Persona[]>('/api/personas');
+        render();
+      } catch { /* sin conexión: se mantiene lo que hay */ }
+    });
+
+    render();
+  </script>
+</Layout>

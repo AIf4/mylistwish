@@ -1,0 +1,26 @@
+{
+  "name": "amigo-secreto",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "PWA mobile-first para listas de regalos del amigo secreto (Astro + SQLite)",
+  "scripts": {
+    "dev": "astro dev --host",
+    "build": "astro build",
+    "preview": "astro preview --host",
+    "start": "HOST=0.0.0.0 node ./dist/server/entry.mjs",
+    "icons": "node scripts/generate-icons.mjs"
+  },
+  "dependencies": {
+    "@astrojs/node": "^9.5.5",
+    "astro": "^5.18.2",
+    "better-sqlite3": "^13.2.0",
+    "sortablejs": "^1.15.7"
+  },
+  "devDependencies": {
+    "@astrojs/check": "^0.9.12",
+    "@types/better-sqlite3": "^9.6.0",
+    "@types/sortablejs": "^1.15.9",
+    "typescript": "^5.9.3"
+  }
+}

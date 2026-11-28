@@ -1,0 +1,312 @@
+---
+import Layout from '../../layouts/Layout.astro';
+import { listarRegalos, obtenerPersona } from '../../lib/db';
+
+const id = Number(Astro.params.id);
+const persona = Number.isInteger(id) ? obtenerPersona(id) : undefined;
+if (!persona) return Astro.redirect('/');
+
+const regalos = listarRegalos(id);
+const datos = JSON.stringify({ persona, regalos }).replace(/</g, '\\u003c');
+---
+
+<Layout title={`Regalos de ${persona.nombre}`}>
+  <main class="app">
+    <header class="topbar">
+      <a class="icon-btn" href="/" aria-label="Volver">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m15 18-6-6 6-6"/></svg>
+      </a>
+      <h1 id="titulo">{persona.nombre}</h1>
+    </header>
+
+    <div class="seccion-titulo">
+      <span>Lista de deseos <span id="total"></span></span>
+      <span>Arrastra ⠿ para priorizar</span>
+    </div>
+
+    <ul class="lista" id="lista-regalos"></ul>
+  </main>
+
+  <button class="fab" id="btn-nuevo" type="button">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
+    Regalo
+  </button>
+
+  <dialog class="sheet" id="dlg-regalo">
+    <div class="grabber"></div>
+    <form id="form-regalo" novalidate>
+      <h2 id="dlg-regalo-titulo">Nuevo regalo</h2>
+
+      <label class="campo">
+        Enlace del producto
+        <div class="url-fila">
+          <input class="input" name="url" type="url" inputmode="url" autocomplete="off" placeholder="https://tienda.com/producto" />
+          <button class="btn btn-green" type="button" id="btn-leer">Leer</button>
+        </div>
+      </label>
+      <p class="estado" id="estado">Pega el enlace y leemos la página para traer foto, precio y descripción.</p>
+
+      <div class="preview" id="preview" hidden>
+        <img id="preview-img" alt="" referrerpolicy="no-referrer" />
+        <div class="txt"><b id="preview-titulo"></b><span id="preview-precio" style="color:var(--green);font-weight:700"></span></div>
+      </div>
+
+      <label class="campo">
+        Nombre del regalo
+        <input class="input" name="titulo" maxlength="300" placeholder="Ej. Audífonos inalámbricos" />
+      </label>
+
+      <div class="fila">
+        <label class="campo">
+          Precio
+          <input class="input" name="precio" inputmode="decimal" maxlength="40" placeholder="0.00" />
+        </label>
+        <label class="campo">
+          Moneda
+          <input class="input" name="moneda" maxlength="10" placeholder="USD" style="text-transform:uppercase" />
+        </label>
+      </div>
+
+      <label class="campo">
+        Notas (talla, color…)
+        <textarea class="input" name="notas" maxlength="1000" placeholder="Talla M, color azul"></textarea>
+      </label>
+
+      <details class="mas">
+        <summary>Descripción e imagen</summary>
+        <div class="grid">
+          <label class="campo">
+            Descripción
+            <textarea class="input" name="descripcion" maxlength="1000"></textarea>
+          </label>
+          <label class="campo">
+            URL de la imagen
+            <input class="input" name="imagen" type="url" inputmode="url" placeholder="https://…/foto.jpg" />
+          </label>
+        </div>
+      </details>
+
+      <div class="acciones">
+        <button class="btn" type="button" data-cerrar>Cancelar</button>
+        <button class="btn btn-primary" type="submit">Guardar</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog class="sheet" id="dlg-borrar">
+    <div class="grabber"></div>
+    <form method="dialog">
+      <h2>¿Eliminar este regalo?</h2>
+      <p style="margin:0;color:var(--muted)" id="borrar-titulo"></p>
+      <div class="acciones">
+        <button class="btn" value="cancel">Cancelar</button>
+        <button class="btn btn-danger" value="ok">Eliminar</button>
+      </div>
+    </form>
+  </dialog>
+
+  <script type="application/json" id="datos" set:html={datos} />
+
+  <script>
+    import Sortable from 'sortablejs';
+    import { api, cerrarAlTocarFondo, datosIniciales, esc, formatoPrecio, icon, safeUrl, toast } from '../../scripts/comun';
+
+    type Regalo = {
+      id: number; url: string; titulo: string; descripcion: string; imagen: string;
+      precio: string; moneda: string; notas: string;
+    };
+    type Preview = Omit<Regalo, 'id' | 'notas'> & { sitio: string };
+
+    const { persona, regalos: iniciales } = datosIniciales<{ persona: { id: number; nombre: string }; regalos: Regalo[] }>();
+    let regalos = iniciales;
+    const lista = document.getElementById('lista-regalos') as HTMLUListElement;
+    const dlg = document.getElementById('dlg-regalo') as HTMLDialogElement;
+    const form = document.getElementById('form-regalo') as HTMLFormElement;
+    const dlgBorrar = document.getElementById('dlg-borrar') as HTMLDialogElement;
+    const estado = document.getElementById('estado')!;
+    const btnLeer = document.getElementById('btn-leer') as HTMLButtonElement;
+    const campo = (n: string) => form.elements.namedItem(n) as HTMLInputElement;
+    let editando: Regalo | null = null;
+    let ultimaUrlLeida = '';
+
+    const dominio = (u: string) => { try { return new URL(u).hostname.replace(/^www\./, ''); } catch { return ''; } };
+
+    function render() {
+      document.getElementById('total')!.textContent = regalos.length ? `(${regalos.length})` : '';
+      if (!regalos.length) {
+        lista.innerHTML = `<li class="vacio"><div class="emoji">🎁</div><h3>Lista vacía</h3>
+          <p>Toca <b>+ Regalo</b> y pega el enlace de lo que ${esc(persona.nombre)} quiere recibir.</p></li>`;
+        return;
+      }
+      lista.innerHTML = regalos
+        .map((r) => {
+          const img = safeUrl(r.imagen);
+          const url = safeUrl(r.url);
+          const precio = formatoPrecio(r.precio, r.moneda);
+          return `<li class="card regalo" data-id="${r.id}">
+            <div class="regalo-media">
+              ${img
+                ? `<img src="${img}" alt="${esc(r.titulo)}" loading="lazy" referrerpolicy="no-referrer"
+                     onerror="this.replaceWith(Object.assign(document.createElement('span'),{className:'placeholder',textContent:'🎁'}))">`
+                : '<span class="placeholder">🎁</span>'}
+              ${precio ? `<span class="precio">${esc(precio)}</span>` : ''}
+              <div class="regalo-head">
+                <span class="chip-btn handle" aria-label="Arrastrar para ordenar">${icon.grip}</span>
+                <span class="regalo-acciones-top">
+                  <button class="chip-btn" data-accion="editar" aria-label="Editar">${icon.edit}</button>
+                  <button class="chip-btn" data-accion="borrar" aria-label="Eliminar">${icon.trash}</button>
+                </span>
+              </div>
+            </div>
+            <div class="regalo-body">
+              ${url ? `<div class="regalo-sitio">${esc(dominio(r.url))}</div>` : ''}
+              <h3 class="regalo-titulo">${esc(r.titulo || 'Regalo sin nombre')}</h3>
+              ${r.descripcion ? `<p class="regalo-desc">${esc(r.descripcion)}</p>` : ''}
+              ${r.notas ? `<p class="regalo-notas">📝 ${esc(r.notas)}</p>` : ''}
+              ${url ? `<a class="btn btn-primary btn-block" href="${url}" target="_blank" rel="noopener noreferrer">Ir al producto ${icon.ext.replace('<svg', '<svg width="18" height="18"')}</a>` : ''}
+            </div>
+          </li>`;
+        })
+        .join('');
+    }
+
+    function mostrarPreview() {
+      const img = campo('imagen').value;
+      const titulo = campo('titulo').value;
+      const box = document.getElementById('preview')!;
+      box.hidden = !img && !titulo;
+      const el = document.getElementById('preview-img') as HTMLImageElement;
+      el.hidden = !img;
+      if (img) el.src = img;
+      document.getElementById('preview-titulo')!.textContent = titulo;
+      document.getElementById('preview-precio')!.textContent = formatoPrecio(campo('precio').value, campo('moneda').value.toUpperCase());
+    }
+
+    function abrir(r: Regalo | null) {
+      editando = r;
+      form.reset();
+      document.getElementById('dlg-regalo-titulo')!.textContent = r ? 'Editar regalo' : 'Nuevo regalo';
+      for (const k of ['url', 'titulo', 'descripcion', 'imagen', 'precio', 'moneda', 'notas'] as const) campo(k).value = r?.[k] ?? '';
+      ultimaUrlLeida = r?.url ?? '';
+      estado.className = 'estado';
+      estado.textContent = 'Pega el enlace y leemos la página para traer foto, precio y descripción.';
+      mostrarPreview();
+      dlg.showModal();
+    }
+
+    async function leerEnlace() {
+      const url = campo('url').value.trim();
+      if (!/^https?:\/\/\S+\.\S+/i.test(url)) {
+        estado.className = 'estado err';
+        estado.textContent = 'Escribe un enlace válido que empiece por https://';
+        return;
+      }
+      ultimaUrlLeida = url;
+      btnLeer.disabled = true;
+      btnLeer.innerHTML = '<span class="spinner"></span>';
+      estado.className = 'estado';
+      estado.textContent = 'Leyendo la página del producto…';
+      try {
+        const p = await api<Preview>(`/api/preview?url=${encodeURIComponent(url)}`);
+        // Solo sobrescribimos campos vacíos o si el dato nuevo existe
+        if (p.titulo) campo('titulo').value = p.titulo;
+        if (p.descripcion) campo('descripcion').value = p.descripcion;
+        if (p.imagen) campo('imagen').value = p.imagen;
+        if (p.precio) campo('precio').value = p.precio;
+        if (p.moneda) campo('moneda').value = p.moneda;
+        const faltan = [!p.imagen && 'imagen', !p.precio && 'precio'].filter(Boolean);
+        estado.textContent = faltan.length
+          ? `Listo ✓ — no encontramos ${faltan.join(' ni ')}; puedes escribirlo a mano.`
+          : `Listo ✓ — datos obtenidos de ${p.sitio}.`;
+        mostrarPreview();
+      } catch (err: any) {
+        estado.className = 'estado err';
+        estado.textContent = `${err.message}. Puedes completar los datos a mano.`;
+      } finally {
+        btnLeer.disabled = false;
+        btnLeer.textContent = 'Leer';
+      }
+    }
+
+    btnLeer.addEventListener('click', leerEnlace);
+    campo('url').addEventListener('paste', () => setTimeout(leerEnlace, 0));
+    campo('url').addEventListener('change', () => {
+      if (campo('url').value.trim() !== ultimaUrlLeida) leerEnlace();
+    });
+    for (const n of ['titulo', 'imagen', 'precio', 'moneda']) campo(n).addEventListener('input', mostrarPreview);
+
+    document.getElementById('btn-nuevo')!.addEventListener('click', () => abrir(null));
+    dlg.querySelector('[data-cerrar]')!.addEventListener('click', () => dlg.close());
+    cerrarAlTocarFondo(dlg);
+    cerrarAlTocarFondo(dlgBorrar);
+
+    form.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const body = Object.fromEntries(new FormData(form)) as Record<string, string>;
+      if (!body.url && !body.titulo) {
+        toast('Agrega un enlace o un nombre');
+        return;
+      }
+      try {
+        if (editando) {
+          const r = await api<Regalo>(`/api/regalos/${editando.id}`, { method: 'PUT', body });
+          Object.assign(editando, r);
+          toast('Regalo actualizado');
+        } else {
+          const r = await api<Regalo>('/api/regalos', { method: 'POST', body: { ...body, persona_id: persona.id } });
+          regalos.push(r);
+          toast('Regalo agregado 🎁');
+        }
+        dlg.close();
+        render();
+      } catch (err: any) {
+        toast(err.message);
+      }
+    });
+
+    lista.addEventListener('click', (e) => {
+      const btn = (e.target as HTMLElement).closest<HTMLButtonElement>('[data-accion]');
+      if (!btn) return;
+      const id = Number(btn.closest<HTMLElement>('[data-id]')!.dataset.id);
+      const r = regalos.find((x) => x.id === id)!;
+      if (btn.dataset.accion === 'editar') return abrir(r);
+      document.getElementById('borrar-titulo')!.textContent = r.titulo || r.url;
+      dlgBorrar.returnValue = '';
+      dlgBorrar.showModal();
+      dlgBorrar.addEventListener(
+        'close',
+        async () => {
+          if (dlgBorrar.returnValue !== 'ok') return;
+          try {
+            await api(`/api/regalos/${id}`, { method: 'DELETE' });
+            regalos = regalos.filter((x) => x.id !== id);
+            render();
+            toast('Regalo eliminado');
+          } catch (err: any) {
+            toast(err.message);
+          }
+        },
+        { once: true }
+      );
+    });
+
+    Sortable.create(lista, {
+      handle: '.handle',
+      animation: 180,
+      delay: 120,
+      delayOnTouchOnly: true,
+      filter: '.vacio',
+      onEnd: async () => {
+        const ids = [...lista.querySelectorAll<HTMLElement>('[data-id]')].map((el) => Number(el.dataset.id));
+        regalos = ids.map((id) => regalos.find((r) => r.id === id)!);
+        try {
+          await api('/api/regalos/orden', { method: 'PUT', body: { persona_id: persona.id, ids } });
+        } catch {
+          toast('No se pudo guardar el orden');
+        }
+      },
+    });
+
+    render();
+  </script>
+</Layout>
