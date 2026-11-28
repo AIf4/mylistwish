@@ -5,7 +5,7 @@ App **mobile-first** e instalable (PWA) hecha con **Astro 5 + SQLite** para orga
 ## Funciones
 - **Participantes (CRUD):** crear, renombrar y eliminar personas. Al eliminar a alguien también se borra su lista.
 - **Lista de regalos por persona (CRUD):** enlace, nombre, precio, moneda, notas (talla/color), descripción e imagen.
-- **Lectura automática del enlace:** al pegar la URL, el servidor lee la página y extrae **título, descripción, imagen y precio**
+- **Lectura automática del enlace:** al pegar la URL y pulsar Leer, el servidor lee la página y extrae **título, descripción, imagen y precio**
   (Open Graph, `product:price`, meta tags y JSON-LD `Product`). Todo se puede corregir a mano.
 - **Foto del regalo** y botón **“Ir al producto”** que abre la tienda en una pestaña nueva.
 - **Listas arrastrables** (SortableJS, funciona con el dedo): el orden se guarda en la base de datos.
@@ -13,11 +13,12 @@ App **mobile-first** e instalable (PWA) hecha con **Astro 5 + SQLite** para orga
 - Modo oscuro automático y cuenta regresiva para Nochebuena.
 
 ## Requisitos
-Node.js 18.20+ (recomendado 20 o 22).
+Node.js 20+ (recomendado 22 o 24).
 
 ## Uso
 ```bash
 npm install
+npx playwright install chromium # necesario también en el servidor
 npm run dev        # desarrollo en http://localhost:4321 (accesible desde tu red con --host)
 npm run build      # compila
 npm start          # producción: node ./dist/server/entry.mjs
@@ -50,3 +51,5 @@ public/sw.js, public/manifest.webmanifest, public/icons/
 | GET | `/api/preview?url=` | extrae datos del producto |
 
 Algunas tiendas (p. ej. Amazon) bloquean a los lectores automáticos; en ese caso se rellenan los datos a mano.
+
+La lectura usa Playwright como respaldo cuando faltan datos. Si la tienda bloquea el acceso, permite completar los campos manualmente. Las imágenes se conservan como URL. En producción, ejecuta el navegador en un entorno aislado con salida a redes privadas bloqueada; la validación DNS de la aplicación no evita por sí sola DNS rebinding.

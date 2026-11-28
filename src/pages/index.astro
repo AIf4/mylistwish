@@ -1,5 +1,6 @@
 ---
 import Layout from '../layouts/Layout.astro';
+import { avatares } from '../lib/avatares';
 import { listarPersonas } from '../lib/db';
 
 const personas = listarPersonas();
@@ -39,6 +40,13 @@ const datos = JSON.stringify(personas).replace(/</g, '\\u003c');
         Nombre
         <input class="input" name="nombre" required maxlength="80" autocomplete="off" placeholder="Ej. María López" />
       </label>
+      <fieldset class="avatar-selector">
+        <legend>Elige tu personaje navideño</legend>
+        <div class="avatar-options">
+          <label class="avatar-option"><input type="radio" name="avatar" value="" checked /><span class="avatar-original">Aa</span><span>Mis iniciales</span></label>
+          {avatares.map(a => <label class="avatar-option"><input type="radio" name="avatar" value={a.id} /><img src={`/avatars/${a.id}.svg`} alt="" width="64" height="64" /><span>{a.nombre}</span></label>)}
+        </div>
+      </fieldset>
       <div class="acciones">
         <button class="btn" type="button" value="cancel" data-cerrar>Cancelar</button>
         <button class="btn btn-primary" type="submit">Guardar</button>
@@ -61,10 +69,11 @@ const datos = JSON.stringify(personas).replace(/</g, '\\u003c');
   <script type="application/json" id="datos" set:html={datos} />
 
   <script>
+    import { avatarValido } from '../lib/avatares';
     import Sortable from 'sortablejs';
     import { api, cerrarAlTocarFondo, colorAvatar, datosIniciales, esc, icon, iniciales, safeUrl, toast } from '../scripts/comun';
 
-    type Persona = { id: number; nombre: string; total_regalos: number; imagenes: string | null };
+    type Persona = { id: number; nombre: string; avatar: string; total_regalos: number; imagenes: string | null };
 
     let personas = datosIniciales<Persona[]>();
     const lista = document.getElementById('lista-personas') as HTMLUListElement;
@@ -98,14 +107,14 @@ const datos = JSON.stringify(personas).replace(/</g, '\\u003c');
           return `<li class="card persona" data-id="${p.id}">
             <span class="handle" aria-label="Arrastrar para ordenar">${icon.grip}</span>
             <a class="persona-link" href="/persona/${p.id}">
-              <span class="avatar" style="background:${bg};color:${fg}">${esc(iniciales(p.nombre))}</span>
+              <span class="avatar" style="background:${bg};color:${fg}">${p.avatar && avatarValido(p.avatar) ? `<img src="/avatars/${p.avatar}.svg" alt="" width="48" height="48" />` : esc(iniciales(p.nombre))}</span>
               <span class="persona-info">
                 <div class="persona-nombre">${esc(p.nombre)}</div>
                 <div class="persona-meta">${n ? `${n} regalo${n === 1 ? '' : 's'}` : 'Sin regalos todavía'}</div>
               </span>
               <span class="thumbs">${imgs.map((src) => `<img src="${safeUrl(src)}" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.remove()">`).join('')}</span>
             </a>
-            <button class="icon-btn" data-accion="editar" aria-label="Editar nombre">${icon.edit}</button>
+            <button class="icon-btn" data-accion="editar" aria-label="Editar participante">${icon.edit}</button>
             <button class="icon-btn" data-accion="borrar" aria-label="Eliminar">${icon.trash}</button>
           </li>`;
         })
@@ -114,8 +123,9 @@ const datos = JSON.stringify(personas).replace(/</g, '\\u003c');
 
     function abrir(p: Persona | null) {
       editando = p;
-      document.getElementById('dlg-persona-titulo')!.textContent = p ? 'Editar nombre' : 'Nueva persona';
+      document.getElementById('dlg-persona-titulo')!.textContent = p ? 'Editar participante' : 'Nueva persona';
       (form.nombre as HTMLInputElement).value = p?.nombre ?? '';
+      for (const radio of form.querySelectorAll<HTMLInputElement>('input[name="avatar"]')) radio.checked = radio.value === (p?.avatar ?? '');
       dlg.showModal();
       setTimeout(() => (form.nombre as HTMLInputElement).focus(), 50);
     }
@@ -129,13 +139,14 @@ const datos = JSON.stringify(personas).replace(/</g, '\\u003c');
       e.preventDefault();
       const nombre = (form.nombre as HTMLInputElement).value.trim();
       if (!nombre) return;
+      const avatar = String(new FormData(form).get('avatar') ?? '');
       try {
         if (editando) {
-          const p = await api<Persona>(`/api/personas/${editando.id}`, { method: 'PUT', body: { nombre } });
-          Object.assign(editando, { nombre: p.nombre });
-          toast('Nombre actualizado');
+          const p = await api<Persona>(`/api/personas/${editando.id}`, { method: 'PUT', body: { nombre, avatar } });
+          Object.assign(editando, { nombre: p.nombre, avatar: p.avatar });
+          toast('Participante actualizado');
         } else {
-          const p = await api<Persona>('/api/personas', { method: 'POST', body: { nombre } });
+          const p = await api<Persona>('/api/personas', { method: 'POST', body: { nombre, avatar } });
           personas.push({ ...p, total_regalos: 0, imagenes: null });
           toast(`${p.nombre} agregado 🎉`);
         }

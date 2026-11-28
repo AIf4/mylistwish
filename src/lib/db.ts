@@ -5,6 +5,7 @@ import path from 'node:path';
 export interface Persona {
   id: number;
   nombre: string;
+  avatar: string;
   posicion: number;
   creado_en: string;
   total_regalos?: number;
@@ -64,6 +65,10 @@ function open(): Database.Database {
 
 export const db = (globalThis.__amigoDb ??= open());
 
+if (!(db.prepare("PRAGMA table_info(personas)").all() as { name: string }[]).some(c => c.name === "avatar")) {
+  db.exec("ALTER TABLE personas ADD COLUMN avatar TEXT NOT NULL DEFAULT ''");
+}
+
 /* ---------- Personas ---------- */
 
 export function listarPersonas(): Persona[] {
@@ -84,16 +89,16 @@ export function obtenerPersona(id: number): Persona | undefined {
   return db.prepare('SELECT * FROM personas WHERE id = ?').get(id) as Persona | undefined;
 }
 
-export function crearPersona(nombre: string): Persona {
+export function crearPersona(nombre: string, avatar = ''): Persona {
   const { m } = db.prepare('SELECT COALESCE(MAX(posicion), -1) + 1 AS m FROM personas').get() as {
     m: number;
   };
-  const info = db.prepare('INSERT INTO personas (nombre, posicion) VALUES (?, ?)').run(nombre, m);
+  const info = db.prepare('INSERT INTO personas (nombre, posicion, avatar) VALUES (?, ?, ?)').run(nombre, m, avatar);
   return obtenerPersona(Number(info.lastInsertRowid))!;
 }
 
-export function actualizarPersona(id: number, nombre: string): Persona | undefined {
-  db.prepare('UPDATE personas SET nombre = ? WHERE id = ?').run(nombre, id);
+export function actualizarPersona(id: number, nombre: string, avatar?: string): Persona | undefined {
+  db.prepare('UPDATE personas SET nombre = ?, avatar = COALESCE(?, avatar) WHERE id = ?').run(nombre, avatar ?? null, id);
   return obtenerPersona(id);
 }
 

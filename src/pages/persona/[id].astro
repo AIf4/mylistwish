@@ -16,7 +16,7 @@ const datos = JSON.stringify({ persona, regalos }).replace(/</g, '\\u003c');
       <a class="icon-btn" href="/" aria-label="Volver">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m15 18-6-6 6-6"/></svg>
       </a>
-      <h1 id="titulo">{persona.nombre}</h1>
+      <h1 id="titulo" class="participant-heading">{persona.avatar && <img src={`/avatars/${persona.avatar}.svg`} alt="" width="40" height="40" />}<span>{persona.nombre}</span></h1>
     </header>
 
     <div class="seccion-titulo">
@@ -127,7 +127,6 @@ const datos = JSON.stringify({ persona, regalos }).replace(/</g, '\\u003c');
     const btnLeer = document.getElementById('btn-leer') as HTMLButtonElement;
     const campo = (n: string) => form.elements.namedItem(n) as HTMLInputElement;
     let editando: Regalo | null = null;
-    let ultimaUrlLeida = '';
 
     const dominio = (u: string) => { try { return new URL(u).hostname.replace(/^www\./, ''); } catch { return ''; } };
 
@@ -187,7 +186,6 @@ const datos = JSON.stringify({ persona, regalos }).replace(/</g, '\\u003c');
       form.reset();
       document.getElementById('dlg-regalo-titulo')!.textContent = r ? 'Editar regalo' : 'Nuevo regalo';
       for (const k of ['url', 'titulo', 'descripcion', 'imagen', 'precio', 'moneda', 'notas'] as const) campo(k).value = r?.[k] ?? '';
-      ultimaUrlLeida = r?.url ?? '';
       estado.className = 'estado';
       estado.textContent = 'Pega el enlace y leemos la página para traer foto, precio y descripción.';
       mostrarPreview();
@@ -201,7 +199,6 @@ const datos = JSON.stringify({ persona, regalos }).replace(/</g, '\\u003c');
         estado.textContent = 'Escribe un enlace válido que empiece por https://';
         return;
       }
-      ultimaUrlLeida = url;
       btnLeer.disabled = true;
       btnLeer.innerHTML = '<span class="spinner"></span>';
       estado.className = 'estado';
@@ -229,10 +226,6 @@ const datos = JSON.stringify({ persona, regalos }).replace(/</g, '\\u003c');
     }
 
     btnLeer.addEventListener('click', leerEnlace);
-    campo('url').addEventListener('paste', () => setTimeout(leerEnlace, 0));
-    campo('url').addEventListener('change', () => {
-      if (campo('url').value.trim() !== ultimaUrlLeida) leerEnlace();
-    });
     for (const n of ['titulo', 'imagen', 'precio', 'moneda']) campo(n).addEventListener('input', mostrarPreview);
 
     document.getElementById('btn-nuevo')!.addEventListener('click', () => abrir(null));

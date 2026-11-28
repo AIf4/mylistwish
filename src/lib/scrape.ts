@@ -32,7 +32,7 @@ function ipPrivada(ip: string): boolean {
   );
 }
 
-async function validarUrl(raw: string): Promise<URL> {
+export async function validarUrl(raw: string): Promise<URL> {
   let u: URL;
   try {
     u = new URL(raw);
@@ -121,7 +121,7 @@ function absoluta(src: string, base: URL): string {
   try { return new URL(src, base).href; } catch { return ''; }
 }
 
-export async function obtenerPreview(raw: string): Promise<Preview> {
+async function obtenerHtmlPreview(raw: string): Promise<Preview> {
   let url = await validarUrl(raw);
   let res: Response | undefined;
 
@@ -190,4 +190,21 @@ export function extraerDatos(html: string, url: URL): Preview {
     moneda: moneda.toUpperCase(),
     sitio: m.get('og:site_name') || url.hostname.replace(/^www\./, ''),
   };
+}
+
+export async function obtenerPreview(raw: string): Promise<Preview> {
+  await validarUrl(raw);
+  let parcial: Preview | undefined;
+  try {
+    parcial = await obtenerHtmlPreview(raw);
+    if (parcial.titulo && parcial.imagen && parcial.precio) return parcial;
+  } catch { /* Intentamos con el navegador antes de ofrecer la entrada manual. */ }
+  try {
+    const { leerConNavegador } = await import('./scrape-browser');
+    const resultado = await leerConNavegador(raw);
+    return resultado;
+  } catch {
+    if (parcial?.titulo && parcial.imagen) return parcial;
+    throw new Error('No pudimos leer el producto. Completa los datos manualmente');
+  }
 }

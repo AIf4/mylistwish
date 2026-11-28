@@ -1,3 +1,4 @@
+import { avatarValido } from '../../../lib/avatares';
 import type { APIRoute } from 'astro';
 import { actualizarPersona, eliminarPersona, listarRegalos, obtenerPersona } from '../../../lib/db';
 import { error, json, leerJson } from '../../../lib/http';
@@ -13,7 +14,8 @@ export const PUT: APIRoute = async ({ params, request }) => {
   const body = await leerJson(request);
   const nombre = typeof body?.nombre === 'string' ? body.nombre.trim().slice(0, 80) : '';
   if (!nombre) return error('El nombre es obligatorio');
-  const persona = actualizarPersona(Number(params.id), nombre);
+  if (body.avatar !== undefined && !avatarValido(body.avatar)) return error('Avatar no válido');
+  const persona = actualizarPersona(Number(params.id), nombre, body.avatar);
   return persona ? json(persona) : error('Persona no encontrada', 404);
 };
 
