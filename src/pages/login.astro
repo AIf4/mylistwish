@@ -1,0 +1,140 @@
+---
+import Layout from '../layouts/Layout.astro';
+import { COOKIE, esTokenValido } from '../lib/auth';
+
+const next = Astro.url.searchParams.get('next') ?? '/';
+const destino = /^\/(?!\/)/.test(next) ? next : '/';
+if (esTokenValido(Astro.cookies.get(COOKIE)?.value)) return Astro.redirect(destino);
+---
+
+<Layout title="Entrar · Amigo Secreto">
+  <main class="login">
+    <div class="nieve" aria-hidden="true">
+      {Array.from({ length: 24 }, (_, i) => <span style={`--i:${i}`}>❄</span>)}
+    </div>
+
+    <figure class="login-escena">
+      <img src="/img/navidad-login.svg" alt="Árbol de Navidad con regalos en una noche nevada" width="400" height="300" />
+    </figure>
+
+    <section class="login-card">
+      <p class="login-kicker">🎄 Diciembre en familia</p>
+      <h1>Amigo Secreto</h1>
+      <p class="login-sub">Escribe la contraseña del grupo para ver y editar las listas de regalos.</p>
+
+      <form id="form-login" data-next={destino}>
+        <label class="campo" for="password">Contraseña</label>
+        <div class="pass-fila">
+          <input
+            class="input"
+            id="password"
+            name="password"
+            type="password"
+            autocomplete="current-password"
+            autocapitalize="none"
+            required
+            placeholder="••••••••"
+          />
+          <button class="icon-btn" type="button" id="ver" aria-label="Mostrar contraseña" aria-pressed="false">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/></svg>
+          </button>
+        </div>
+        <p class="estado err" id="error" role="alert" hidden></p>
+        <button class="btn btn-primary btn-block" type="submit" id="entrar">Entrar 🎁</button>
+      </form>
+    </section>
+  </main>
+
+  <style>
+    .login {
+      position: relative;
+      display: grid;
+      align-content: start;
+      min-height: 100dvh;
+      max-width: 480px;
+      margin: 0 auto;
+      padding: calc(var(--safe-top) + 16px) 16px calc(var(--safe-bottom) + 24px);
+      overflow: hidden;
+    }
+    .login-escena {
+      position: relative;
+      z-index: 1;
+      margin: 0;
+      overflow: hidden;
+      border-radius: 28px 28px 0 0;
+      border: 4px solid var(--gold);
+      border-bottom: 0;
+      box-shadow: var(--shadow);
+    }
+    .login-escena img { width: 100%; height: auto; }
+    .login-card {
+      position: relative;
+      z-index: 1;
+      margin-top: -2px;
+      padding: 22px 20px 24px;
+      border: 4px solid var(--gold);
+      border-top: 0;
+      border-radius: 0 0 28px 28px;
+      background: var(--surface);
+      box-shadow: var(--shadow);
+    }
+    .login-kicker { margin: 0; color: var(--green); font-weight: 700; font-size: 0.85rem; letter-spacing: 0.04em; }
+    .login-card h1 { margin: 2px 0 6px; font-size: 2rem; line-height: 1.1; color: var(--primary); letter-spacing: -0.02em; }
+    .login-sub { margin: 0 0 18px; color: var(--muted); }
+    .login-card form { display: grid; gap: 10px; }
+    .pass-fila { position: relative; }
+    .pass-fila .input { padding-right: 52px; }
+    .pass-fila .icon-btn { position: absolute; top: 3px; right: 3px; }
+    .login-card .btn { margin-top: 6px; min-height: 54px; font-size: 1.05rem; }
+    .nieve { position: fixed; inset: 0; pointer-events: none; z-index: 0; }
+    .nieve span {
+      position: absolute;
+      top: -5vh;
+      left: calc(var(--i) * 4.2%);
+      color: var(--green);
+      opacity: 0.25;
+      font-size: calc(10px + (var(--i) * 7 % 12) * 1px);
+      animation: caer calc(9s + (var(--i) * 3 % 7) * 1s) linear infinite;
+      animation-delay: calc(var(--i) * -0.9s);
+    }
+    @keyframes caer { to { transform: translateY(110vh) rotate(180deg); } }
+  </style>
+
+  <script>
+    const form = document.getElementById('form-login') as HTMLFormElement;
+    const input = document.getElementById('password') as HTMLInputElement;
+    const err = document.getElementById('error')!;
+    const btn = document.getElementById('entrar') as HTMLButtonElement;
+    const ver = document.getElementById('ver') as HTMLButtonElement;
+
+    ver.addEventListener('click', () => {
+      const mostrar = input.type === 'password';
+      input.type = mostrar ? 'text' : 'password';
+      ver.setAttribute('aria-pressed', String(mostrar));
+      ver.setAttribute('aria-label', mostrar ? 'Ocultar contraseña' : 'Mostrar contraseña');
+    });
+
+    form.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      err.hidden = true;
+      btn.disabled = true;
+      btn.textContent = 'Entrando…';
+      try {
+        const res = await fetch('/api/login', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ password: input.value }),
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(data.error || 'No se pudo entrar');
+        location.replace(form.dataset.next || '/');
+      } catch (e: any) {
+        err.textContent = e.message;
+        err.hidden = false;
+        input.select();
+        btn.disabled = false;
+        btn.textContent = 'Entrar 🎁';
+      }
+    });
+  </script>
+</Layout>

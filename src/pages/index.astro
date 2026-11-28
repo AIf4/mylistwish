@@ -11,6 +11,9 @@ const datos = JSON.stringify(personas).replace(/</g, '\\u003c');
   <main class="app">
     <header class="topbar">
       <h1>🎁 Amigo Secreto</h1>
+      <button class="icon-btn" id="btn-salir" type="button" aria-label="Cerrar sesión" title="Cerrar sesión">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="m16 17 5-5-5-5"/><path d="M21 12H9"/></svg>
+      </button>
     </header>
 
     <section class="hero">
@@ -71,7 +74,7 @@ const datos = JSON.stringify(personas).replace(/</g, '\\u003c');
   <script>
     import { avatarValido } from '../lib/avatares';
     import Sortable from 'sortablejs';
-    import { api, cerrarAlTocarFondo, colorAvatar, datosIniciales, esc, icon, iniciales, safeUrl, toast } from '../scripts/comun';
+    import { api, salir, cerrarAlTocarFondo, colorAvatar, datosIniciales, esc, icon, iniciales, safeUrl, toast } from '../scripts/comun';
 
     type Persona = { id: number; nombre: string; avatar: string; total_regalos: number; imagenes: string | null };
 
@@ -130,6 +133,7 @@ const datos = JSON.stringify(personas).replace(/</g, '\\u003c');
       setTimeout(() => (form.nombre as HTMLInputElement).focus(), 50);
     }
 
+    document.getElementById('btn-salir')!.addEventListener('click', salir);
     document.getElementById('btn-nueva')!.addEventListener('click', () => abrir(null));
     dlg.querySelector('[data-cerrar]')!.addEventListener('click', () => dlg.close());
     cerrarAlTocarFondo(dlg);

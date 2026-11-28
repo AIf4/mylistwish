@@ -6,6 +6,13 @@ export const icon = {
   chevron: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6"/></svg>',
 };
 
+export async function salir() {
+  try { await fetch('/api/logout', { method: 'POST', headers: { 'content-type': 'application/json' } }); } catch {}
+  // Borra las páginas guardadas sin conexión para que nadie más las vea en este dispositivo
+  if ('caches' in window) for (const k of await caches.keys()) await caches.delete(k);
+  location.replace('/login');
+}
+
 export function esc(s: unknown): string {
   return String(s ?? '').replace(/[&<>"']/g, (c) =>
     ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!
@@ -26,6 +33,10 @@ export async function api<T = any>(url: string, opts: { method?: string; body?: 
     headers: { 'content-type': 'application/json' },
     body: opts.body !== undefined ? JSON.stringify(opts.body) : undefined,
   });
+  if (res.status === 401) {
+    location.href = `/login?next=${encodeURIComponent(location.pathname)}`;
+    throw new Error('Sesión expirada');
+  }
   const data = await res.json().catch(() => ({}));
   if (!res.ok) throw new Error(data?.error || `Error ${res.status}`);
   return data as T;
